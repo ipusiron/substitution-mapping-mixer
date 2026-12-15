@@ -40,3 +40,22 @@ test('phase 2 controls and bilingual documentation are present', () => {
   assert.match(read('README.md'), /JSON/);
   assert.match(read('README.en.md'), /JSON/);
 });
+
+test('an older import cannot overwrite a newer selection or its message', async () => {
+  const script = read('script.js');
+  const snippets = script.slice(script.indexOf('async function loadMappingFile'), script.indexOf('function formatBranches'));
+  const state = {};
+  const notices = [];
+  const load = require('node:vm').runInNewContext('let importVersion = 0;' + snippets + 'loadMappingFile', {
+    state, Logic: { parseMappingJSON: JSON.parse }, cipherInput: {},
+    buildMappingGrid() {}, updateAll() {}, showImportStatus(key) { notices.push(key); }
+  });
+  let finish;
+  const pending = load({ name: 'old.json', text: () => new Promise(resolve => { finish = resolve; }) });
+  await load({ name: 'new.json', text: async () => JSON.stringify({ inputText: 'new', mappings: {} }) });
+  finish(JSON.stringify({ inputText: 'old', mappings: {} }));
+  await pending;
+  assert.equal(state.inputText, 'new');
+  assert.deepEqual(notices, ['loadedJson']);
+  assert.doesNotMatch(read('index.html'), /frame-ancestors/);
+});

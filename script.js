@@ -346,7 +346,25 @@ function renderBranches() {
   return result;
 }
 
-function updateAll() {
+let importVersion = 0;
+let copyVersion = 0;
+let copyTimer;
+
+function resetCopy() {
+  copyVersion++;
+  clearTimeout(copyTimer);
+  copySemanticBtn.textContent = t('copyButton');
+  copySemanticBtn.disabled = false;
+}
+
+function updateAll(dataChanged = true) {
+  resetCopy();
+  if (dataChanged) {
+    importVersion++;
+    state.notice = null;
+    importStatus.textContent = '';
+    importStatus.classList.remove('error');
+  }
   updateUnusedLetters();
   updateConflictHighlighting();
   return renderBranches();
@@ -382,6 +400,7 @@ function saveMappingCSV() {
 }
 
 async function loadMappingFile(file) {
+  const request = ++importVersion;
   if (file.size > 128 * 1024) {
     showImportStatus('importTooLarge', true);
     return;
@@ -393,6 +412,7 @@ async function loadMappingFile(file) {
   }
   try {
     const text = await file.text();
+    if (request !== importVersion) return;
     const imported = extension === 'json' ? Logic.parseMappingJSON(text) : Logic.parseMappingCSV(text);
     state.mappings = imported.mappings;
     if (imported.inputText !== null) {
@@ -403,7 +423,7 @@ async function loadMappingFile(file) {
     updateAll();
     showImportStatus(extension === 'json' ? 'loadedJson' : 'loadedCsv');
   } catch (error) {
-    showImportStatus('importInvalid', true);
+    if (request === importVersion) showImportStatus('importInvalid', true);
   }
 }
 
@@ -422,17 +442,15 @@ function formatBranchesForSemanticRanking() {
 async function copyForSemanticRanking() {
   const result = formatBranchesForSemanticRanking();
   if (result.error) return window.alert(result.error);
+  const request = ++copyVersion;
   try {
     await navigator.clipboard.writeText(result.content);
-    const original = t('copyButton');
+    if (request !== copyVersion) return;
     copySemanticBtn.textContent = t('copied');
     copySemanticBtn.disabled = true;
-    window.setTimeout(() => {
-      copySemanticBtn.textContent = original;
-      copySemanticBtn.disabled = false;
-    }, 2000);
+    copyTimer = window.setTimeout(resetCopy, 2000);
   } catch (error) {
-    window.alert(t('copyFailed'));
+    if (request === copyVersion) window.alert(t('copyFailed'));
   }
 }
 
@@ -460,7 +478,7 @@ function applyLanguage() {
   languageBtn.setAttribute('aria-label', state.language === 'ja' ? 'Switch to English' : '日本語に切り替える');
   if (state.notice) showImportStatus(state.notice.key, state.notice.isError);
   buildMappingGrid();
-  updateAll();
+  updateAll(false);
 }
 
 cipherInput.addEventListener('input', () => {
